@@ -2,43 +2,16 @@
 
 基于 **Tauri v2 (Rust + TypeScript + HTML5 2x Canvas)** 构建的轻量跨平台二次元「GPT 白龙娘」AI 桌面宠物。
 
-## ✨ 核心特性
-
-- **16 套桌宠动画**：
-  - `idle`：日常待机呼吸慢眨眼与大幅摆尾
-  - `humming`：闭眼开心摇头晃脑哼歌飘音符（自动加入日常待机轮换）
-  - `curious`：好奇歪头微笑与乖巧点头
-  - `head-tilt`：Codex 等待授权时侧头、眨眼再回正，使用待机摆尾。右键「演练：等待授权」可预览
-  - `thinking`：名侦探单手托腮深度思考
-  - `working`：圆框小眼镜飞速敲击客制化小键盘
-  - `defensive`：防御式编程（展开环绕青蓝色六边形能量护盾专注敲笔记本电脑，在检测到本机 Codex 正在执行任务时自动触发）
-  - `dissolve`：5 小时或本周额度耗尽时，从指尖、左上方龙角和尾尖开始消散。消失期间鼠标穿透，额度恢复时自动重聚。托盘点「显示龙娘 / 提前唤回」后，龙娘以半透明的灵魂形态继续互动，等耗尽的额度都恢复后渐变回实体。本次运行的同一轮耗尽只触发一次。右键「演练：消散与重聚」可预览，不改变真实额度。
-  - `sleep`：闭眼静谧养神小憩
-  - `fly`：迷你小龙翼扑腾全屏二维随机弧线巡航
-  - `sit`：自动探测桌面窗口顶边飞上去落座、前后交替晃小短腿（支持窗口拖动实时跟随、Z 轴遮挡与体型净空智能检测）
-  - `pat`：鼠标悬停头顶自动触发弯眼甜笑蹭手心
-  - `tail-touch`：轻点露出的尾巴，她会转身把尾巴抱在怀里。按下时按当前帧判断，长按和拖动仍可拎起桌宠。
-  - `tumble`：点击身子触发向后失衡“啪叽”跌坐在地上 `> <` 眼委屈抗议后轻快起身
-  - `dragging`：按住左键抓住拎走时，在半空慌张扑腾双臂与交替乱蹬小短腿
-  - `angry`：把漫游挡屏的她揪走扔到一边放下时，自动停掉漫游并双手叉腰气鼓鼓跺一下脚抗议
-- **防死锁像素级鼠标穿透**：点击白龙娘与卡通云朵气泡可交互，周围透明区域 100% 穿透不挡底层软件。
-- **原生 GPT / Codex 实时额度直连**：自动发现本机已登录的 Codex（支持桌面版、Microsoft Store 版、npm CLI 与 `CODEX_PATH` 环境变量，零密钥复制），每 60 秒后台静默刷新 `5小时` 与 `本周` 剩余额度及重置时间；启动自动播报、右键菜单红黄绿交通灯常驻显示，并在额度下降 `≥5%` 或低于 `20%` 时智能弹出云朵气泡提醒。
-- **本地 Agent 状态实时联动 (`127.0.0.1:17340`)**：外部 CLI / AI 脚本发送一条 HTTP POST JSON 即可实时驱动白龙娘切换思考、敲代码等动作与台词。
-- **免编译热重载与一键绿幕视频转换管线**：支持放入新的绿幕 `.mp4` 双击 `转换视频素材.bat` 一键转 WebP 图集并热重载。
 
 ## 在 Mac 上运行
 
-Mac 版面向 macOS 12 及以上，使用同一个 Universal 安装包兼容 Apple Silicon 和 Intel。项目中的 Mac 适配仍需实机验证。
+Mac 版面向 macOS 12 及以上，使用同一个 Universal 安装包兼容 Apple Silicon 和 Intel。
 
 1. 打开构建生成的 `WhiteDragonPet-macOS-universal.dmg`，把 `GPT Dragon Pet.app` 拖到「应用程序」后启动。菜单栏图标可用于唤回、重置位置和退出，默认不在 Dock 中显示。
 2. 右键或按住 Control 点龙娘打开菜单。长按可拎起，拖到另一个显示器后松开。漫游和重置按当前屏幕的可用区域定位。
 3. 要试窗口落座，把普通窗口往下拖，让顶边距离菜单栏至少 280 点，并留出足够宽度。落座时仅使用 [Core Graphics 窗口信息](https://developer.apple.com/documentation/coregraphics/cgwindowlistcopywindowinfo(_:_:)) 中的几何和数字字段，不截屏、不读取窗口标题。目标被遮挡或最小化时龙娘会飞回。
 
-当前采用 [Tauri 临时签名](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing)，没有 Apple Developer ID 签名和公证。下载的版本可能被 macOS 拦截。仅在核实来源后按系统提示处理，不要关闭系统安全功能。
-
 ## Windows 和 macOS 上的 Codex 联动
-
-打开 `GPT白龙娘桌宠.exe` 或 `GPT Dragon Pet.app` 即可使用基础联动。桌宠根据本机 Codex 会话日志里的任务起止事件显示护盾，额度查询单独运行。未安装插件也能使用。
 
 Mac 版优先使用 `CODEX_PATH`，也会检查系统和用户「应用程序」里的 `Codex.app/Contents/Resources/codex`、PATH、Homebrew 及常见用户安装目录。基础联动默认读取 `~/.codex/sessions`，也支持 `CODEX_HOME`。如果只在终端中配置了 Node 版本管理器或自定义环境变量，请从该终端启动 `"/Applications/GPT Dragon Pet.app/Contents/MacOS/gpt-dragon-pet"`。
 
@@ -58,7 +31,7 @@ codex plugin add dragon-pet@white-dragon
 
 若只想保留基础联动，可在 Codex 停用插件。参考 [Codex Hooks](https://learn.chatgpt.com/docs/hooks) 和 [本地插件目录](https://developers.openai.com/plugins/build/plugins)。
 
-## 📂 目录结构
+## 目录结构
 
 - `public/sprites/`：桌宠运行时加载的全部 `1080p` WebP 透明序列帧图集与帧率配置 JSON（打包时自动内嵌进可执行文件，也支持外部同名覆盖）
 - `assets/gpt_originals/`：ChatGPT 生成的各姿势原始绿幕立绘存档
@@ -88,7 +61,7 @@ npm run build:mac
 
 安装包在 `src-tauri/target/universal-apple-darwin/release/bundle/dmg/`。发布前建议在 Mac 实测透明区域穿透、按住拖动、窗口遮挡与跟随、菜单栏唤回、额度演练和真实 Codex 插件事件。参考 [Tauri DMG 打包](https://v2.tauri.app/distribute/dmg/) 和 [GitHub Actions 构建](https://v2.tauri.app/distribute/pipelines/github/)。
 
-## 🚀 本地开发与打包
+## 本地开发与打包
 
 环境要求：**Node.js 18+** 与 **Rust (stable)**。
 
