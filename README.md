@@ -13,6 +13,8 @@ Mac 版面向 macOS 12 及以上，使用同一个 Universal 安装包兼容 App
 
 ## Windows 和 macOS 上的 Codex 联动
 
+当 5 小时或本周额度用完时，龙娘会消散。可以在托盘或菜单栏提前唤回，额度恢复后她会变回实体。桌宠同时读取本机 Codex 会话里的额度记录和在线查询结果。查询超时不会当作额度耗尽或恢复。如果查询失败且本机 HTTP 代理端口明确拒绝连接，桌宠会仅为这次额度查询尝试直连，不改系统代理设置。
+
 Mac 版优先使用 `CODEX_PATH`，也会检查系统和用户「应用程序」里的 `Codex.app/Contents/Resources/codex`、PATH、Homebrew 及常见用户安装目录。基础联动默认读取 `~/.codex/sessions`，也支持 `CODEX_HOME`。如果只在终端中配置了 Node 版本管理器或自定义环境变量，请从该终端启动 `"/Applications/GPT Dragon Pet.app/Contents/MacOS/gpt-dragon-pet"`。
 
 1. 要让龙娘区分思考、改代码、运行命令和等待授权，请确保本机 Codex 和桌宠能从 PATH 找到 Node.js 18 或更新版本。

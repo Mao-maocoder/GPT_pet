@@ -68,6 +68,7 @@ pub struct CodexQuotaSnapshot {
 #[derive(Default)]
 pub struct QuotaCacheState {
     pub latest: Option<CodexQuotaSnapshot>,
+    observed_at: Option<std::time::SystemTime>,
     pub cached_exe: Option<std::path::PathBuf>,
 }
 
@@ -82,9 +83,10 @@ use plugin_install::{codex_plugin_status, install_codex_plugin};
 mod codex_activity;
 #[cfg(any(target_os = "macos", test))]
 mod mac_tools;
+mod quota;
 
 mod codex_quota {
-    use super::{CodexQuotaSnapshot, QuotaWindowInfo, SharedQuotaLock, SharedQuotaState};
+    use super::{quota, CodexQuotaSnapshot, SharedQuotaLock, SharedQuotaState};
     use std::path::{Path, PathBuf};
     use std::process::Stdio;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -368,10 +370,13 @@ mod codex_quota {
         Ok(Command::new(exe))
     }
 
-    async fn query_once(
-        exe: &Path,
-    ) -> Result<(Option<QuotaWindowInfo>, Option<QuotaWindowInfo>), String> {
+    async fn query_once(exe: &Path, direct: bool) -> Result<CodexQuotaSnapshot, String> {
         let mut cmd = command(exe)?;
+        if direct {
+            for key in quota::PROXY_KEYS {
+                cmd.env_remove(key);
+            }
+        }
         cmd.arg("app-server")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -404,7 +409,7 @@ mod codex_quota {
                     "clientInfo": {
                         "name": "gpt_dragon_pet",
                         "title": "GPT Dragon Pet",
-                        "version": "0.1.0"
+                        "version": env!("CARGO_PKG_VERSION")
                     }
                 }),
             )
@@ -433,43 +438,12 @@ mod codex_quota {
                 .or_else(|| result.get("rateLimits"))
                 .ok_or_else(|| "未返回额度结构".to_string())?;
 
-            let mut five_hour = None;
-            let mut weekly = None;
-
-            for key in ["primary", "secondary"] {
-                if let Some(win) = bucket.get(key) {
-                    let duration = win
-                        .get("windowDurationMins")
-                        .and_then(|v| v.as_i64())
-                        .unwrap_or(-1);
-                    let used = win
-                        .get("usedPercent")
-                        // 99.5% 已用仍有余量，不能提前触发耗尽动画。
-                        .and_then(|v| v.as_f64().map(|f| f.floor() as i64))
-                        .unwrap_or(-1);
-                    if used >= 0 {
-                        let remaining_percent = (100 - used).clamp(0, 100);
-                        let resets_at_unix = win
-                            .get("resetsAt")
-                            .and_then(|v| v.as_i64())
-                            .filter(|&r| r > 0);
-                        let info = QuotaWindowInfo {
-                            remaining_percent,
-                            resets_at_unix,
-                        };
-                        if duration == 300 {
-                            five_hour = Some(info);
-                        } else if duration == 10080 {
-                            weekly = Some(info);
-                        }
-                    }
-                }
-            }
-
-            if five_hour.is_none() && weekly.is_none() {
-                return Err("未识别到 5h 或 本周 额度窗口".to_string());
-            }
-            Ok((five_hour, weekly))
+            let now = now_unix();
+            let limits: quota::Limits =
+                serde_json::from_value(bucket.clone()).map_err(|e| format!("无法解析额度: {e}"))?;
+            limits
+                .snapshot(now, now)
+                .ok_or_else(|| "未识别到 5h 或 本周 额度窗口".to_string())
         };
 
         match tokio::time::timeout(Duration::from_secs(18), fut).await {
@@ -485,73 +459,30 @@ mod codex_quota {
     ) -> CodexQuotaSnapshot {
         let _guard = lock.lock().await;
 
-        let exe_res = locate_codex_exe(state).await;
-        let snap = match exe_res {
-            Err(e) => CodexQuotaSnapshot {
-                ok: false,
-                five_hour: None,
-                weekly: None,
-                updated_at_unix: now_unix(),
-                error: Some(e),
-            },
+        let started = SystemTime::now();
+        let result = match locate_codex_exe(state).await {
+            Err(e) => Err(e),
             Ok(exe) => {
-                let mut res = query_once(&exe).await;
-                if let Err(ref err_msg) = res {
-                    if err_msg.contains("超时")
-                        || err_msg.contains("网络")
-                        || err_msg.contains("中断")
-                    {
-                        tokio::time::sleep(Duration::from_secs(3)).await;
-                        res = query_once(&exe).await;
-                    }
-                }
-                match res {
-                    Ok((five_hour, weekly)) => CodexQuotaSnapshot {
-                        ok: true,
-                        five_hour,
-                        weekly,
-                        updated_at_unix: now_unix(),
-                        error: None,
-                    },
-                    Err(e) => {
-                        // Preserve recent (< 3 min) valid numbers if transient error occurs
-                        let prev = state.lock().ok().and_then(|g| g.latest.clone());
-                        if let Some(p) = prev {
-                            if p.ok && (now_unix() - p.updated_at_unix) < 180 {
-                                CodexQuotaSnapshot {
-                                    ok: true,
-                                    five_hour: p.five_hour,
-                                    weekly: p.weekly,
-                                    updated_at_unix: p.updated_at_unix,
-                                    error: Some(e),
-                                }
-                            } else {
-                                CodexQuotaSnapshot {
-                                    ok: false,
-                                    five_hour: None,
-                                    weekly: None,
-                                    updated_at_unix: now_unix(),
-                                    error: Some(e),
-                                }
-                            }
-                        } else {
-                            CodexQuotaSnapshot {
-                                ok: false,
-                                five_hour: None,
-                                weekly: None,
-                                updated_at_unix: now_unix(),
-                                error: Some(e),
-                            }
+                let mut result = query_once(&exe, false).await;
+                if let Err(msg) = &result {
+                    if msg.contains("超时") || msg.contains("网络") || msg.contains("中断") {
+                        let direct = quota::refused_local_proxy().await;
+                        if !direct {
+                            tokio::time::sleep(Duration::from_secs(3)).await;
                         }
+                        result = query_once(&exe, direct).await;
                     }
                 }
+                result
             }
         };
-
-        if let Ok(mut guard) = state.lock() {
-            guard.latest = Some(snap.clone());
+        let snap = state
+            .lock()
+            .expect("quota cache")
+            .finish_query(started, result, now_unix());
+        if let Err(err) = app.emit("codex-quota", snap.clone()) {
+            eprintln!("广播额度失败: {err}");
         }
-        let _ = app.emit("codex-quota", snap.clone());
         snap
     }
 }

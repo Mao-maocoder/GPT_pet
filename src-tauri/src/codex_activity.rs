@@ -1,4 +1,6 @@
-use super::{codex_quota, SharedCodexActivity, SharedQuotaLock, SharedQuotaState};
+use super::{
+    codex_quota, quota, CodexQuotaSnapshot, SharedCodexActivity, SharedQuotaLock, SharedQuotaState,
+};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -26,6 +28,7 @@ struct Payload {
     #[serde(rename = "type")]
     kind: Option<String>,
     turn_id: Option<String>,
+    rate_limits: Option<serde_json::Value>,
 }
 
 #[derive(Default)]
@@ -35,6 +38,7 @@ struct SessionTracker {
     running: bool,
     turn: Option<String>,
     updated: Option<SystemTime>,
+    pending_quota: Option<(SystemTime, CodexQuotaSnapshot)>,
 }
 
 impl SessionTracker {
@@ -58,6 +62,8 @@ impl SessionTracker {
         let mut end = len;
         let mut complete = None;
         let mut updated = None;
+        let mut boundary_found = false;
+        let mut quota = None;
         let mut line_end = len;
         let mut block = vec![0; PAGE as usize];
         'pages: while end > self.offset {
@@ -94,41 +100,71 @@ impl SessionTracker {
                 let Ok(event) = serde_json::from_slice::<Event>(line) else {
                     continue;
                 };
-                if updated.is_none() {
-                    if let Ok(t) = time::OffsetDateTime::parse(
-                        &event.timestamp,
-                        &time::format_description::well_known::Rfc3339,
-                    ) {
-                        updated = Some(SystemTime::from(t));
-                        if now.duration_since(t.into()).unwrap_or_default() >= SILENCE_HARD_TIMEOUT
-                        {
-                            self.running = false;
-                            break 'pages;
-                        }
+                let Ok(t) = time::OffsetDateTime::parse(
+                    &event.timestamp,
+                    &time::format_description::well_known::Rfc3339,
+                ) else {
+                    continue;
+                };
+                let at = SystemTime::from(t);
+                if now.duration_since(at).unwrap_or_default() >= SILENCE_HARD_TIMEOUT {
+                    if updated.is_none() {
+                        self.running = false;
                     }
+                    break 'pages;
                 }
+                updated.get_or_insert(at);
                 if event.kind != "event_msg" {
                     continue;
                 }
                 let Some(payload) = event.payload else {
                     continue;
                 };
-                match payload.kind.as_deref() {
-                    Some("task_started") => {
-                        self.running = true;
-                        self.turn = payload.turn_id;
+                // 倒序时经常先遇到 task_complete 和空的 premium 记录。
+                // 任务边界和最近一次有效 Codex 额度必须独立查找。
+                if !boundary_found {
+                    match payload.kind.as_deref() {
+                        Some("task_started") => {
+                            self.running = true;
+                            self.turn = payload.turn_id;
+                            boundary_found = true;
+                        }
+                        Some(
+                            "task_complete" | "turn_aborted" | "task_aborted" | "task_cancelled"
+                            | "task_failed",
+                        ) => {
+                            self.running = false;
+                            boundary_found = true;
+                        }
+                        _ => {}
                     }
-                    Some(
-                        "task_complete" | "turn_aborted" | "task_aborted" | "task_cancelled"
-                        | "task_failed",
-                    ) => self.running = false,
-                    _ => continue,
                 }
-                break 'pages;
+                if quota.is_none()
+                    && payload.kind.as_deref() == Some("token_count")
+                    && at <= now + Duration::from_secs(1)
+                {
+                    if let Some(limits) = payload
+                        .rate_limits
+                        .filter(|v| v["limit_id"] == "codex")
+                        .and_then(|v| serde_json::from_value::<quota::Limits>(v).ok())
+                    {
+                        let now_unix = now
+                            .duration_since(SystemTime::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_secs() as i64;
+                        quota = limits
+                            .snapshot(t.unix_timestamp(), now_unix)
+                            .map(|snap| (at, snap));
+                    }
+                }
+                if boundary_found && quota.is_some() {
+                    break 'pages;
+                }
             }
             end = start;
         }
         self.len = len;
+        self.pending_quota = quota;
         if let Some(offset) = complete {
             self.offset = offset;
         }
@@ -228,6 +264,13 @@ pub fn spawn_monitor(
 
                 if let Some(dir) = resolve_sessions_dir() {
                     refresh(&dir, &mut trackers, now_sys);
+                    let newest = trackers
+                        .values_mut()
+                        .filter_map(|t| t.pending_quota.take())
+                        .max_by_key(|(at, _)| *at);
+                    if let Some((at, snap)) = newest {
+                        quota::publish_session(&app, &quota_state, at, snap);
+                    }
                 } else {
                     trackers.clear();
                 }
@@ -299,6 +342,49 @@ mod tests {
         .unwrap();
         t.read_changes(Cursor::new(text.as_bytes()), text.len() as u64, now.into())
             .unwrap();
+    }
+
+    #[test]
+    fn exhausted_before_empty_premium_and_task_complete() {
+        let mut t = SessionTracker::default();
+        let line =
+            |id: &str, used: f64| {
+                serde_json::json!({
+            "timestamp":"2026-12-22T08:29:01.555Z","type":"event_msg",
+            "payload":{"type":"token_count","rate_limits":{
+                "limit_id":id,
+                "primary":{"used_percent":used,"window_minutes":300,"resets_at":1798271533},
+                "secondary":{"used_percent":16,"window_minutes":10080,"resets_at":1798858333}
+            }}
+        }).to_string() + "\n"
+            };
+        let mut log = event("task_started") + &line("codex", 99.5);
+        poll(&mut t, &log);
+        assert_eq!(
+            t.pending_quota
+                .take()
+                .unwrap()
+                .1
+                .five_hour
+                .unwrap()
+                .remaining_percent,
+            1
+        );
+        log += &line("codex", 100.);
+        log += &line("premium", 1.);
+        log += &event("token_count").replace(
+            r#""token_count""#,
+            r#""token_count","rate_limits":{"limit_id":"premium","primary":null,"secondary":null}"#,
+        );
+        log += &line("codex", 50.).replace("event_msg", "response_item");
+        log += &event("task_complete");
+        for tracker in [&mut t, &mut SessionTracker::default()] {
+            poll(tracker, &log);
+            assert!(!tracker.running);
+            let (_, snap) = tracker.pending_quota.take().unwrap();
+            assert_eq!(snap.five_hour.unwrap().remaining_percent, 0);
+            assert_eq!(snap.weekly.unwrap().remaining_percent, 84);
+        }
     }
 
     #[test]

@@ -1083,7 +1083,8 @@ function updateQuotaMenuBar(snap: CodexQuotaSnapshot) {
 }
 
 function handleQuotaSnapshot(snap: CodexQuotaSnapshot, fromManual = false) {
-  if (latestQuota && snap.updated_at_unix < latestQuota.updated_at_unix) return;
+  // 网络错误的时间不是额度观测时间，不能挡住稍晚写入的本机记录。
+  if (latestQuota?.ok && snap.updated_at_unix < latestQuota.updated_at_unix) return;
   latestQuota = snap;
   updateQuotaMenuBar(snap);
 
@@ -1318,7 +1319,11 @@ window.setInterval(() => {
 
 listen<CodexQuotaSnapshot>("codex-quota", (event) => {
   handleQuotaSnapshot(event.payload, false);
-});
+}).then(async () => {
+  // 先订阅再取缓存，以免启动扫描恰好在两者之间发现额度耗尽。
+  const snap = await invoke<CodexQuotaSnapshot | null>("get_cached_quota");
+  if (snap) handleQuotaSnapshot(snap);
+}).catch((err) => console.error("初始化额度监听失败", err));
 
 // 云朵气泡仅用于显示额度 (quota) 或 AI 实际干活状态 (agent-state)
 listen<AgentStatePayload>("agent-state", (event) => {
@@ -1505,10 +1510,5 @@ function animate(nowMs: number) {
 window.addEventListener("DOMContentLoaded", () => {
   updateMenuLabels();
   syncHitRegions();
-  invoke<CodexQuotaSnapshot | null>("get_cached_quota")
-    .then((snap) => {
-      if (snap) handleQuotaSnapshot(snap, false);
-    })
-    .catch(() => {});
   requestAnimationFrame(animate);
 });

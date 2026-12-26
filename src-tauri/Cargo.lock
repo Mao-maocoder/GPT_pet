@@ -1107,7 +1107,7 @@ dependencies = [
 
 [[package]]
 name = "gpt-dragon-pet"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "core-foundation",
  "core-graphics",

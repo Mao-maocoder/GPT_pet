@@ -103,7 +103,7 @@ pub async fn codex_plugin_status(state: State<'_, SharedQuotaState>) -> Result<S
             1,
             "initialize",
             json!({
-                "clientInfo":{"name":"dragon_pet_setup","version":"0.1.0"},
+                "clientInfo":{"name":"dragon_pet_setup","version":env!("CARGO_PKG_VERSION")},
                 "capabilities":{"experimentalApi":true}
             }),
         )
