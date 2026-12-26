@@ -1,0 +1,32 @@
+# Node / Vite build outputs
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Rust / Tauri build outputs (~1.5GB, must not be committed to GitHub!)
+src-tauri/target/
+src-tauri/gen/
+/*.exe
+/WhiteDragonPet-*.zip
+/WhiteDragonPet-*.dmg
+/WhiteDragonPet-*.dmg.sha256
+
+# OS & Editor metadata
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Keep source art, local prompts and previews out of the public repository.
+/assets/
+/raw_videos/
+/PROMPTS.md
+/*.mp4
+/*.gif
+/*.webp
+/*.png
+.env
+.env.*
+__pycache__/

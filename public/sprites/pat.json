@@ -1,0 +1,8 @@
+{
+  "frameWidth": 512,
+  "frameHeight": 512,
+  "frameCount": 64,
+  "cols": 8,
+  "fps": 19,
+  "loop": true
+}

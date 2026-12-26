@@ -1,0 +1,32 @@
+[package]
+name = "gpt-dragon-pet"
+version = "0.1.0"
+description = "GPT White Dragon Girl Desktop Pet powered by Tauri v2"
+authors = ["User"]
+edition = "2021"
+
+[lib]
+name = "gpt_dragon_pet_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3.55", features = ["parsing"] }
+sysinfo = "0.32"
+tokio = { version = "1", features = ["net", "io-util", "time", "rt", "macros", "process", "sync"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+core-graphics = "0.25"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = "thin"
+opt-level = 3
+strip = true

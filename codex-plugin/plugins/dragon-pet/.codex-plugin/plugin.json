@@ -1,0 +1,12 @@
+{
+  "name": "dragon-pet",
+  "version": "0.1.1",
+  "description": "在 Windows 和 macOS 上通过本机事件驱动白龙娘桌宠。需要 Node.js 和桌宠程序。",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "白龙娘桌宠",
+    "shortDescription": "思考、改代码、执行命令、等待授权和结束时切换动作。",
+    "longDescription": "安装后请检查并信任 Hooks。仅向本机桌宠发送事件类型、任务及工具调用标识，不发送提示词、命令或工具结果，不参与审批。",
+    "category": "Developer Tools"
+  }
+}

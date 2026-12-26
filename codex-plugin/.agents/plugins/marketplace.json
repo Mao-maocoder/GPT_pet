@@ -1,0 +1,20 @@
+{
+  "name": "white-dragon",
+  "interface": {
+    "displayName": "白龙娘桌宠"
+  },
+  "plugins": [
+    {
+      "name": "dragon-pet",
+      "source": {
+        "source": "local",
+        "path": "./plugins/dragon-pet"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
