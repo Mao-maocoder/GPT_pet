@@ -75,6 +75,8 @@ const quotaBarEl = document.getElementById("quota-bar") as HTMLDivElement;
 const menuQuotaTextEl = document.getElementById("menu-quota-text") as HTMLSpanElement;
 const affectionValEl = document.getElementById("affection-val") as HTMLElement;
 const contextMenuEl = document.getElementById("context-menu") as HTMLDivElement;
+let menuId = 0;
+let menuAnchor: [number, number] | null = null;
 const codexPanel = document.getElementById("codex-panel")!;
 const codexDetail = document.getElementById("codex-detail")!;
 const codexStatus = document.getElementById("codex-status")!;
@@ -367,7 +369,7 @@ let syncedTailRegions: HitRect[] | undefined;
 function syncHitRegions() {
   if (dissolve.active) {
     syncedTailRegions = undefined;
-    invoke("update_hit_regions", { regions: [], dragging: false })
+    invoke("update_hit_regions", { regions: [], dragging: false, menu: null })
       .catch((err) => console.error("设置消散期间鼠标穿透失败", err));
     return;
   }
@@ -387,17 +389,20 @@ function syncHitRegions() {
     }
   }
 
+  let menu = null;
   for (const el of [bubbleEl, contextMenuEl, codexPanel, languagePanel, statusPillEl]) {
     if (!el.classList.contains("hidden")) {
       const r = el.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) {
-        rects.push({ x: r.left, y: r.top, w: r.width, h: r.height });
+        const bounds = { x: r.left, y: r.top, w: r.width, h: r.height };
+        rects.push(bounds);
+        if (el === contextMenuEl) menu = { id: menuId, bounds, anchor: menuAnchor };
       }
     }
   }
 
   // 按住尾巴到松手期间，即使尾巴已经摆走，也要接住这次 mouseup。
-  invoke("update_hit_regions", { regions: rects, dragging: isDragging || !!mouseDownPos })
+  invoke("update_hit_regions", { regions: rects, dragging: isDragging || !!mouseDownPos, menu })
     .catch((err) => console.error("同步桌宠点击区域失败", err));
 }
 
@@ -828,13 +833,31 @@ canvas.addEventListener("mouseup", (e) => {
   }
 });
 
-window.addEventListener("contextmenu", (e) => {
-  e.preventDefault();
-  if (dissolve.active) return;
+function openMenu(anchor: [number, number] | null) {
+  menuId++;
+  menuAnchor = anchor;
   codexPanel.classList.add("hidden");
   languagePanel.classList.add("hidden");
   updateMenuLabels();
-  contextMenuEl.classList.toggle("hidden");
+  contextMenuEl.classList.remove("hidden");
+  syncHitRegions();
+}
+
+// 透明区域可能不再向 WebView 派发鼠标事件，由原生穿透检测通知离开。
+listen<number>("dismiss-menu", ({ payload }) => {
+  if (payload !== menuId || contextMenuEl.classList.contains("hidden")) return;
+  contextMenuEl.classList.add("hidden");
+  syncHitRegions();
+}).catch(error => console.error("监听菜单移出失败", error));
+
+window.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  if (dissolve.active) return;
+  if (contextMenuEl.classList.contains("hidden")) {
+    openMenu([e.clientX, e.clientY]);
+    return;
+  }
+  contextMenuEl.classList.add("hidden");
   syncHitRegions();
 });
 
@@ -1307,10 +1330,7 @@ function renderLanguage() {
 }
 
 function backToMenu() {
-  languagePanel.classList.add("hidden");
-  codexPanel.classList.add("hidden");
-  contextMenuEl.classList.remove("hidden");
-  syncHitRegions();
+  openMenu(null);
 }
 
 function switchLanguage(id: string, pack?: Messages) {

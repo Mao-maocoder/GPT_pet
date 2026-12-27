@@ -5,6 +5,8 @@
 
 [Download for Windows and macOS](https://github.com/Mao-maocoder/GPT_pet/releases/latest) · [English guide and translation template](LANGUAGES.md)
 
+右键龙娘打开快捷菜单，鼠标移开后菜单会自动收起。短暂移出再移回不会关闭；语言和 Codex 设置面板可用「返回」退出。
+
 ## 界面语言
 
 桌宠默认跟随系统首选语言，支持简体中文、繁體中文、English、日本語、한국어、Español、Français、Deutsch、Português (Brasil) 和 Русский。没有匹配的语言时使用英文。右键龙娘，点击带地球图标的「语言」即可切换，重启后保留选择。

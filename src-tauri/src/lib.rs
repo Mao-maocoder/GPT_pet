@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use sysinfo::System;
 use tauri::{
     menu::{Menu, MenuItem},
@@ -16,10 +16,115 @@ pub struct HitRect {
     pub h: f64,
 }
 
+impl HitRect {
+    fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.x && x <= self.x + self.w && y >= self.y && y <= self.y + self.h
+    }
+}
+
+#[derive(Deserialize)]
+struct MenuRegion {
+    id: u32,
+    bounds: HitRect,
+    anchor: Option<[f64; 2]>,
+}
+
+#[derive(Default)]
+struct MenuHover {
+    id: u32,
+    entered: bool,
+    outside_since: Option<Instant>,
+    dismissed: bool,
+}
+
+impl MenuHover {
+    fn should_close(&mut self, menu: &MenuRegion, x: f64, y: f64, now: Instant) -> bool {
+        if self.id != menu.id {
+            *self = Self {
+                id: menu.id,
+                ..Self::default()
+            };
+        }
+        if self.dismissed {
+            return false;
+        }
+        if menu.bounds.contains(x, y) {
+            self.entered = true;
+            self.outside_since = None;
+            return false;
+        }
+        // 右键尾尖时鼠标可能还在菜单外，停在原处不关，给移入菜单留出时间。
+        if !self.entered
+            && menu
+                .anchor
+                .is_some_and(|[ax, ay]| (x - ax).hypot(y - ay) <= 4.0)
+        {
+            self.outside_since = None;
+            return false;
+        }
+        let delay = if self.entered { 200 } else { 500 };
+        let since = self.outside_since.get_or_insert(now);
+        self.dismissed = now.duration_since(*since) >= Duration::from_millis(delay);
+        self.dismissed
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::*;
+
+    fn menu(id: u32) -> MenuRegion {
+        MenuRegion {
+            id,
+            bounds: HitRect {
+                x: 115.,
+                y: 38.,
+                w: 213.,
+                h: 376.,
+            },
+            anchor: Some([80., 270.]),
+        }
+    }
+
+    #[test]
+    fn brief_exit_cancels_and_leaving_the_window_closes_once() {
+        let mut hover = MenuHover::default();
+        let m = menu(1);
+        let start = Instant::now();
+        let mut close = |ms, x| hover.should_close(&m, x, 270., start + Duration::from_millis(ms));
+        assert!(!close(0, 200.));
+        assert!(!close(50, 80.));
+        assert!(!close(220, 120.));
+        assert!(!close(800, 328.));
+        assert!(!close(900, -80.));
+        assert!(!close(1099, -90.));
+        assert!(close(1100, -90.));
+        assert!(!close(1500, -90.));
+    }
+
+    #[test]
+    fn right_click_outside_menu_and_fast_reopen_have_independent_grace_periods() {
+        let mut hover = MenuHover::default();
+        let start = Instant::now();
+        let mut close =
+            |ms, id, x| hover.should_close(&menu(id), x, 270., start + Duration::from_millis(ms));
+        assert!(!close(0, 1, 80.));
+        assert!(!close(1500, 1, 81.));
+        assert!(!close(1600, 1, 100.));
+        assert!(!close(2000, 1, 110.));
+        assert!(!close(2040, 1, 130.));
+        assert!(!close(2080, 1, 80.));
+        assert!(!close(2350, 2, 60.));
+        assert!(close(2850, 2, 40.));
+        assert!(!close(3000, 3, 120.));
+    }
+}
+
 #[derive(Default)]
 pub struct HitTestState {
     pub regions: Vec<HitRect>,
     pub dragging: bool,
+    menu: Option<MenuRegion>,
 }
 
 pub type SharedHitState = Arc<Mutex<HitTestState>>;
@@ -887,10 +992,16 @@ fn inspect_perch_window(
 }
 
 #[tauri::command]
-fn update_hit_regions(state: State<'_, SharedHitState>, regions: Vec<HitRect>, dragging: bool) {
+fn update_hit_regions(
+    state: State<'_, SharedHitState>,
+    regions: Vec<HitRect>,
+    dragging: bool,
+    menu: Option<MenuRegion>,
+) {
     if let Ok(mut guard) = state.lock() {
         guard.regions = regions;
         guard.dragging = dragging;
+        guard.menu = menu;
     }
 }
 
@@ -1030,6 +1141,7 @@ fn position_bottom_right(window: &WebviewWindow) {
 fn spawn_click_through_loop(window: WebviewWindow, hit_state: SharedHitState) {
     tauri::async_runtime::spawn(async move {
         let mut last_ignore: Option<bool> = None;
+        let mut hover = MenuHover::default();
         loop {
             tokio::time::sleep(Duration::from_millis(40)).await;
 
@@ -1054,24 +1166,30 @@ fn spawn_click_through_loop(window: WebviewWindow, hit_state: SharedHitState) {
             let win_w = win_size.width as f64 / scale;
             let win_h = win_size.height as f64 / scale;
 
+            let mut dismiss = None;
             let should_ignore = if let Ok(guard) = hit_state.lock() {
+                if let Some(menu) = &guard.menu {
+                    if hover.should_close(menu, local_x, local_y, Instant::now()) {
+                        dismiss = Some(menu.id);
+                    }
+                }
                 // 消散时前端会发空区域，整个透明窗口都应穿透鼠标。
                 if guard.dragging {
                     false
                 } else if local_x < 0.0 || local_y < 0.0 || local_x > win_w || local_y > win_h {
                     true
                 } else {
-                    !guard.regions.iter().any(|r| {
-                        local_x >= r.x
-                            && local_x <= r.x + r.w
-                            && local_y >= r.y
-                            && local_y <= r.y + r.h
-                    })
+                    !guard.regions.iter().any(|r| r.contains(local_x, local_y))
                 }
             } else {
                 false
             };
 
+            if let Some(id) = dismiss {
+                if let Err(error) = window.emit("dismiss-menu", id) {
+                    eprintln!("关闭右键菜单失败: {error}");
+                }
+            }
             if last_ignore != Some(should_ignore) {
                 if window.set_ignore_cursor_events(should_ignore).is_ok() {
                     last_ignore = Some(should_ignore);

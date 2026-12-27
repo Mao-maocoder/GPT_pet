@@ -2,7 +2,7 @@
 
 Download the [latest release](https://github.com/Mao-maocoder/GPT_pet/releases/latest). On Windows x64, extract the ZIP and run the executable. On macOS 12 or newer, open the universal DMG and drag the app to Applications. The Windows app is unsigned. The Mac app uses an ad hoc signature and has not been notarized.
 
-Right-click the dragon to open the menu. Drag her to move her. Use the system tray or menu bar to bring her back or quit.
+Right-click the dragon to open the menu. Move the pointer away to close it. The language and Codex settings panels stay open until you go back or dismiss them. Drag the dragon to move her. Use the system tray or menu bar to bring her back or quit.
 
 ## Change the language
 
