@@ -17,10 +17,12 @@ Mac 版面向 macOS 12 及以上，使用同一个 Universal 安装包兼容 App
 
 Mac 版优先使用 `CODEX_PATH`，也会检查系统和用户「应用程序」里的 `Codex.app/Contents/Resources/codex`、PATH、Homebrew 及常见用户安装目录。基础联动默认读取 `~/.codex/sessions`，也支持 `CODEX_HOME`。如果只在终端中配置了 Node 版本管理器或自定义环境变量，请从该终端启动 `"/Applications/GPT Dragon Pet.app/Contents/MacOS/gpt-dragon-pet"`。
 
-1. 要让龙娘区分思考、改代码、运行命令和等待授权，请确保本机 Codex 和桌宠能从 PATH 找到 Node.js 18 或更新版本。
+1. 要让龙娘区分思考、改代码和运行命令，请确保本机 Codex 和桌宠能从 PATH 找到 Node.js 18 或更新版本。
 2. 右键龙娘，打开「Codex · 基础联动」，点击「安装 Codex 插件」。桌宠会把插件写到应用数据目录下的 `white-dragon-0.1.1`，再用 Codex CLI 添加本地源并安装。Windows 目录为 `%LOCALAPPDATA%\com.dragonpet.gpt`，Mac 目录为 `~/Library/Application Support/com.dragonpet.gpt`。Mac 自动安装时会把当前 Node 的完整路径写入插件命令，避免 Finder 和终端的 PATH 不一致。已安装可直接刷新状态。
 3. 在 Codex 设置的 Hooks 页面或 CLI 的 `/hooks` 中检查 `dragon-pet@white-dragon` 的六个事件，自行决定是否信任。打开新对话测试。更改插件脚本后可能需要重新审核。
-4. 发消息时托腮思考，调用 `apply_patch` 时敲键盘，运行 Shell 时展开护盾，请求授权时歪头并提示。最后一轮正常结束后哼歌，中断时直接待机。并行任务优先显示等待授权。具体以 Codex 实际发出的事件为准，自动审批可能很快结束。
+4. 发消息时托腮思考，调用 `apply_patch` 时敲键盘，运行 Shell 时展开护盾。最后一轮正常结束后哼歌，中断时直接待机。
+
+Windows 上，桌宠会从本机 Codex 桌面日志匹配审批框的显示请求和答复。等待你允许或拒绝时龙娘会歪头，答复后恢复原来的动作。自动审核、长命令以及单独的 `PermissionRequest` 都不会触发。该提示依赖桌面端的日志格式，macOS、纯 CLI 和无法确认弹框时不自动提示。右键「演练：等待授权」仍可预览。
 
 插件的异步脚本在本机接收 Codex 的 Hook 输入，仅转发事件类型、轮次及工具调用标识到 `127.0.0.1:17340/codex/v1`。不会向桌宠转发提示词、命令或工具输出，也不返回审批决定。请在同一台电脑运行桌宠和 Codex。桌宠关闭时丢弃事件。旧脚本可继续向根路径 POST JSON，请带 Content-Length，不支持浏览器跨来源请求。
 

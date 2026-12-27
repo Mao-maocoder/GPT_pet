@@ -62,7 +62,6 @@ impl Hook {
 struct Turn {
     updated: Instant,
     seen_log: bool,
-    waiting: bool,
     tools: HashMap<String, Phase>,
     // 短命令可能在异步 PreToolUse 到达之前就已结束。
     ended: HashMap<String, Instant>,
@@ -71,9 +70,7 @@ struct Turn {
 
 impl Turn {
     fn phase(&self, now: Instant) -> Phase {
-        if self.waiting {
-            Phase::Waiting
-        } else if self.tools.values().any(|p| *p == Phase::Working) {
+        if self.tools.values().any(|p| *p == Phase::Working) {
             Phase::Working
         } else if !self.tools.is_empty() {
             Phase::Defensive
@@ -89,6 +86,7 @@ impl Turn {
 pub struct Bridge {
     pub latest: Snapshot,
     pub port_error: bool,
+    pub pending_reviews: HashSet<String>,
     linked: bool,
     active: HashMap<String, Turn>,
     closed: HashMap<String, Instant>,
@@ -99,7 +97,9 @@ impl Bridge {
     pub fn receive(&mut self, hook: Hook, now: Instant) {
         let Hook { event, turn, call } = hook;
         self.linked = true;
-        if self.closed.contains_key(&turn) {
+        // PermissionRequest 在自动审核前也会发送。兼容已安装插件，但它
+        // 既不能证明弹框已经出现，也不能单独创建一个活动任务。
+        if event == Kind::Permission || self.closed.contains_key(&turn) {
             return;
         }
         if matches!(event, Kind::Stop | Kind::Interrupt) {
@@ -110,22 +110,13 @@ impl Bridge {
         }
         let task = self.active.entry(turn).or_insert_with(|| Turn {
             updated: now,
-            waiting: false,
             seen_log: false,
             tools: HashMap::new(),
             ended: HashMap::new(),
             hold: None,
         });
-        // 许可被拒时可能没有 PostToolUse。新工具开始表示任务已继续，
-        // 但要容忍同一次调用的异步 PreToolUse 稍晚于授权通知到达。
-        if matches!(event, Kind::Shell | Kind::Edit)
-            && now.duration_since(task.updated) > Duration::from_secs(1)
-        {
-            task.waiting = false;
-        }
         task.updated = now;
         match event {
-            Kind::Permission => task.waiting = true,
             Kind::Prompt => {}
             Kind::Edit | Kind::Shell | Kind::After => {
                 let Some(call) = call else { return };
@@ -133,7 +124,6 @@ impl Bridge {
                     return;
                 }
                 if event == Kind::After {
-                    task.waiting = false;
                     task.tools.remove(&call);
                     task.ended.insert(call, now);
                 } else {
@@ -146,7 +136,7 @@ impl Bridge {
                     task.hold = Some((phase, now + Duration::from_millis(1250)));
                 }
             }
-            Kind::Stop | Kind::Interrupt => unreachable!(),
+            Kind::Permission | Kind::Stop | Kind::Interrupt => unreachable!(),
         }
     }
 
@@ -176,6 +166,13 @@ impl Bridge {
         count += self.active.len();
         for task in self.active.values() {
             phase = phase.max(task.phase(now));
+        }
+        if self
+            .pending_reviews
+            .iter()
+            .any(|turn| logs.contains(turn) && !self.closed.contains_key(turn))
+        {
+            phase = Phase::Waiting;
         }
         if count == 0 && self.finished {
             phase = Phase::Done;
@@ -222,8 +219,12 @@ mod tests {
         assert_eq!((editing.phase, editing.count), (Phase::Working, 2));
         send(&mut b, now, "b", Permission);
         send(&mut b, now, "b", Shell);
+        assert!(b.update(&logs, now).is_none());
+        b.pending_reviews.insert("b".into());
         assert_eq!(b.update(&logs, now).unwrap().phase, Phase::Waiting);
         send(&mut b, now, "b", After);
+        assert!(b.update(&logs, now).is_none());
+        b.pending_reviews.clear();
         assert_eq!(b.update(&logs, now).unwrap().phase, Phase::Working);
         send(&mut b, now, "a", Stop);
         let one = b.update(&logs, now).unwrap();
@@ -232,6 +233,42 @@ mod tests {
         assert_eq!(b.update(&logs, now).unwrap().phase, Phase::Idle);
         send(&mut b, now, "a", Prompt);
         assert!(b.update(&logs, now).is_none());
+    }
+
+    #[test]
+    fn permission_hook_never_implies_a_dialog() {
+        let mut b = Bridge::default();
+        let now = Instant::now();
+        let logs = HashSet::new();
+        send(&mut b, now, "t", Permission);
+        assert_eq!(b.update(&logs, now).unwrap().count, 0);
+        send(&mut b, now, "t", Shell);
+        send(&mut b, now, "t", Permission);
+        assert_eq!(
+            b.update(&logs, now + Duration::from_secs(30))
+                .unwrap()
+                .phase,
+            Phase::Defensive
+        );
+        send(&mut b, now, "t", After);
+        send(&mut b, now, "t", Permission);
+        assert_eq!(
+            b.update(&logs, now + Duration::from_secs(31))
+                .unwrap()
+                .phase,
+            Phase::Thinking
+        );
+    }
+
+    #[test]
+    fn desktop_review_does_not_need_a_hook_and_stops_on_interrupt() {
+        let mut b = Bridge::default();
+        let now = Instant::now();
+        let logs = HashSet::from(["t".into()]);
+        b.pending_reviews.insert("t".into());
+        assert_eq!(b.update(&logs, now).unwrap().phase, Phase::Waiting);
+        send(&mut b, now, "t", Interrupt);
+        assert_eq!(b.update(&logs, now).unwrap().phase, Phase::Idle);
     }
 
     #[test]

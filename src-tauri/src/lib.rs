@@ -81,6 +81,8 @@ mod codex_bridge;
 mod plugin_install;
 use plugin_install::{codex_plugin_status, install_codex_plugin};
 mod codex_activity;
+#[cfg(any(windows, test))]
+mod desktop_reviews;
 #[cfg(any(target_os = "macos", test))]
 mod mac_tools;
 mod quota;

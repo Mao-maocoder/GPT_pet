@@ -37,6 +37,8 @@ struct SessionTracker {
     offset: u64,
     running: bool,
     turn: Option<String>,
+    #[cfg(windows)]
+    started: Option<SystemTime>,
     updated: Option<SystemTime>,
     pending_quota: Option<(SystemTime, CodexQuotaSnapshot)>,
 }
@@ -127,6 +129,10 @@ impl SessionTracker {
                         Some("task_started") => {
                             self.running = true;
                             self.turn = payload.turn_id;
+                            #[cfg(windows)]
+                            {
+                                self.started = Some(at);
+                            }
                             boundary_found = true;
                         }
                         Some(
@@ -253,6 +259,10 @@ pub fn spawn_monitor(
         let mut cached_proc_alive = false;
 
         let mut logs = HashSet::new();
+        #[cfg(windows)]
+        let mut reviews = super::desktop_reviews::Reviews::default();
+        #[cfg(windows)]
+        let review_root = super::desktop_reviews::root();
         let mut next_scan = Instant::now();
         let mut prev_active = false;
         loop {
@@ -298,6 +308,25 @@ pub fn spawn_monitor(
                                 .unwrap_or_else(|| path.to_string_lossy().into_owned()),
                         );
                     }
+                }
+                #[cfg(windows)]
+                if let Some(root) = &review_root {
+                    reviews.poll(root, now_sys);
+                    // Only pair the dialog with the active turn in that same conversation.
+                    let active = trackers
+                        .iter()
+                        .filter_map(|(path, tracker)| {
+                            let turn = tracker.turn.as_deref()?;
+                            if !logs.contains(turn) {
+                                return None;
+                            }
+                            let stem = path.file_stem()?.to_str()?;
+                            let thread = stem.get(stem.len().checked_sub(36)?..)?;
+                            Some((thread, (turn, tracker.started?)))
+                        })
+                        .collect();
+                    let pending = reviews.pending(&active);
+                    activity_flag.lock().expect("Codex bridge").pending_reviews = pending;
                 }
             }
             let change = activity_flag
