@@ -5,7 +5,9 @@
 
 [Download for Windows and macOS](https://github.com/Mao-maocoder/GPT_pet/releases/latest) · [English guide and translation template](LANGUAGES.md)
 
-右键龙娘打开快捷菜单，鼠标移开后菜单会自动收起。短暂移出再移回不会关闭；语言和 Codex 设置面板可用「返回」退出。
+右键龙娘打开快捷菜单，鼠标移开后菜单会自动收起。短暂移出再移回不会关闭。语言和 Codex 设置面板可用「返回」退出。
+
+从 v0.1.4 起，同一系统用户重复启动桌宠时只保留第一个实例。更新前请从托盘或菜单栏退出所有旧版。若本机联动端口 17340 正被占用，桌宠会在端口释放后自动恢复监听。
 
 ## 界面语言
 

@@ -1115,8 +1115,7 @@ function handleQuotaSnapshot(snap: CodexQuotaSnapshot, fromManual = false) {
   updateQuotaMenuBar(snap);
 
   if (!snap.ok) {
-    if (fromManual || manualQuotaPending) {
-      manualQuotaPending = false;
+    if (fromManual) {
       showBubble(`💎 ${describeError(snap.error, "quotaError")}`, 4500, true);
     }
     return;
@@ -1133,8 +1132,7 @@ function handleQuotaSnapshot(snap: CodexQuotaSnapshot, fromManual = false) {
   const isLow = minPct <= 20;
 
   // 1. 手动点击查看
-  if (fromManual || manualQuotaPending) {
-    manualQuotaPending = false;
+  if (fromManual) {
     if (fh !== null) lastAnnounced5h = fh;
     if (wk !== null) lastAnnouncedWeek = wk;
     hasAnnouncedInitialQuota = true;
@@ -1180,6 +1178,7 @@ function handleQuotaSnapshot(snap: CodexQuotaSnapshot, fromManual = false) {
 function triggerManualQuotaCheck() {
   contextMenuEl.classList.add("hidden");
   syncHitRegions();
+  if (manualQuotaPending) return;
   if (latestQuota && latestQuota.ok) {
     const minPct = Math.min(
       latestQuota.five_hour?.remaining_percent ?? 100,
@@ -1188,24 +1187,18 @@ function triggerManualQuotaCheck() {
     showBubble(formatQuotaBubbleText(latestQuota, minPct <= 20), 6500, true);
     // 若缓存已超过 20 秒，后台顺手静默拉取一次最新值实时刷新气泡
     const ageSec = Math.floor(Date.now() / 1000) - latestQuota.updated_at_unix;
-    if (ageSec > 20) {
-      manualQuotaPending = true;
-      invoke<CodexQuotaSnapshot>("refresh_codex_quota")
-        .then((snap) => handleQuotaSnapshot(snap, true))
-        .catch(() => {
-          manualQuotaPending = false;
-        });
-    }
+    if (ageSec <= 20) return;
   } else {
-    manualQuotaPending = true;
     showBubble("💎 " + t.checkingQuota, 10000, true);
-    invoke<CodexQuotaSnapshot>("refresh_codex_quota")
-      .then((snap) => handleQuotaSnapshot(snap, true))
-      .catch(() => {
-        manualQuotaPending = false;
-        showBubble("💎 " + t.quotaError, 4500, true);
-      });
   }
+  manualQuotaPending = true;
+  invoke<CodexQuotaSnapshot>("refresh_codex_quota")
+    .then((snap) => handleQuotaSnapshot(snap, true))
+    .catch((error) => {
+      console.error("Quota refresh failed", error);
+      showBubble("💎 " + t.quotaError, 4500, true);
+    })
+    .finally(() => { manualQuotaPending = false; });
 }
 
 quotaBarEl.addEventListener("click", (e) => {

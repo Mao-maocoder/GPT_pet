@@ -96,19 +96,40 @@ async fn serve(
 
 pub fn spawn(app: AppHandle, state: SharedCodexActivity) {
     tauri::async_runtime::spawn(async move {
-        let listener = match TcpListener::bind("127.0.0.1:17340").await {
-            Ok(listener) => listener,
-            Err(err) => {
-                state.lock().expect("Codex bridge").port_error = true;
-                eprintln!("桌宠联动端口 17340 启动失败: {err}");
-                return;
+        let listener = loop {
+            match TcpListener::bind("127.0.0.1:17340").await {
+                Ok(listener) => {
+                    state.lock().expect("Codex bridge").port_error = false;
+                    break listener;
+                }
+                Err(err) => {
+                    {
+                        let mut bridge = state.lock().expect("Codex bridge");
+                        if !bridge.port_error {
+                            eprintln!("桌宠联动端口 17340 启动失败: {err}");
+                        }
+                        bridge.port_error = true;
+                    }
+                    if err.kind() != std::io::ErrorKind::AddrInUse {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
             }
         };
+        // Reserve a slot before accepting so slow clients cannot spawn unlimited tasks.
+        let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(16));
         loop {
+            let permit = slots
+                .clone()
+                .acquire_owned()
+                .await
+                .expect("listener semaphore");
             match listener.accept().await {
                 Ok((stream, _)) => {
                     let handler = serve(stream, app.clone(), state.clone());
                     tauri::async_runtime::spawn(async move {
+                        let _permit = permit;
                         match tokio::time::timeout(Duration::from_secs(2), handler).await {
                             Ok(Ok(())) => {}
                             Ok(Err(err)) => eprintln!("桌宠联动通信失败: {err}"),

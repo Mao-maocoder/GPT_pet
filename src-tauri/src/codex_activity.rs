@@ -1,6 +1,4 @@
-use super::{
-    codex_quota, quota, CodexQuotaSnapshot, SharedCodexActivity, SharedQuotaLock, SharedQuotaState,
-};
+use super::{quota, CodexQuotaSnapshot, SharedCodexActivity, SharedQuotaState};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -248,7 +246,7 @@ pub fn spawn_monitor(
     app: AppHandle,
     activity_flag: SharedCodexActivity,
     quota_state: SharedQuotaState,
-    quota_lock: SharedQuotaLock,
+    task_finished: std::sync::Arc<tokio::sync::Notify>,
 ) {
     tauri::async_runtime::spawn(async move {
         let mut trackers: HashMap<PathBuf, SessionTracker> = HashMap::new();
@@ -338,15 +336,8 @@ pub fn spawn_monitor(
                 if let Err(err) = app.emit("codex-activity", snapshot) {
                     eprintln!("广播 Codex 状态失败: {err}");
                 }
-                // When Codex finishes a task, refresh GPT quota 2.5s later so any ≥5% drop is announced promptly!
                 if prev_active && !any_active {
-                    let app_c = app.clone();
-                    let qs_c = quota_state.clone();
-                    let ql_c = quota_lock.clone();
-                    tauri::async_runtime::spawn(async move {
-                        tokio::time::sleep(Duration::from_millis(2500)).await;
-                        let _ = codex_quota::fetch_and_broadcast(&app_c, &qs_c, &ql_c).await;
-                    });
+                    task_finished.notify_one();
                 }
                 prev_active = any_active;
             }

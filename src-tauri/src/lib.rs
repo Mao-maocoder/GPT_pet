@@ -1215,13 +1215,25 @@ fn spawn_telemetry_loop(app: AppHandle) {
     });
 }
 
-fn spawn_quota_loop(app: AppHandle, state: SharedQuotaState, lock: SharedQuotaLock) {
+fn spawn_quota_loop(
+    app: AppHandle,
+    state: SharedQuotaState,
+    lock: SharedQuotaLock,
+    task_finished: Arc<tokio::sync::Notify>,
+) {
     tauri::async_runtime::spawn(async move {
         // Delay 1.2s on startup so WebView DOM & listener are ready for initial broadcast
         tokio::time::sleep(Duration::from_millis(1200)).await;
         loop {
             let _ = codex_quota::fetch_and_broadcast(&app, &state, &lock).await;
-            tokio::time::sleep(Duration::from_secs(60)).await;
+            // One worker handles periodic and post-task queries. Notify coalesces
+            // completions while the previous network request is still running.
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(60)) => {},
+                _ = task_finished.notified() => {
+                    tokio::time::sleep(Duration::from_millis(2500)).await;
+                }
+            }
         }
     });
 }
@@ -1326,8 +1338,37 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+// The OS releases the lock on exit, including after a crash. Its file can stay
+// in place. Removing it would allow a second process to lock a different inode.
+#[cfg(any(windows, target_os = "macos"))]
+fn claim_instance() -> std::io::Result<Option<std::fs::File>> {
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
+    #[cfg(target_os = "macos")]
+    let base = std::env::home_dir().map(|home| home.join("Library/Application Support"));
+    let dir = base
+        .ok_or_else(|| std::io::Error::other("No application data directory"))?
+        .join("com.dragonpet.gpt");
+    std::fs::create_dir_all(&dir)?;
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("instance.lock"))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(any(windows, target_os = "macos"))]
+    let Some(_instance) = claim_instance().expect("Cannot lock desktop pet instance") else {
+        return;
+    };
     let hit_state: SharedHitState = Arc::new(Mutex::new(HitTestState::default()));
     let quota_state: SharedQuotaState = Arc::new(Mutex::new(QuotaCacheState::default()));
     let quota_lock: SharedQuotaLock = Arc::new(tokio::sync::Mutex::new(()));
@@ -1363,16 +1404,18 @@ pub fn run() {
 
             spawn_telemetry_loop(app.handle().clone());
             agent_api::spawn(app.handle().clone(), codex_active.clone());
+            let task_finished = Arc::new(tokio::sync::Notify::new());
             spawn_quota_loop(
                 app.handle().clone(),
                 quota_state.clone(),
                 quota_lock.clone(),
+                task_finished.clone(),
             );
             codex_activity::spawn_monitor(
                 app.handle().clone(),
                 codex_active.clone(),
                 quota_state.clone(),
-                quota_lock.clone(),
+                task_finished,
             );
 
             Ok(())
