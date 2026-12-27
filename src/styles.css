@@ -51,14 +51,15 @@ body {
 /* ===== 卡通动画风粗描边椭圆云朵气泡 ===== */
 .cloud-bubble {
   position: absolute;
-  top: 14px;
+  top: 20px;
   left: 50%;
   transform: translateX(-50%);
   display: inline-flex;
+  width: max-content;
   align-items: center;
   justify-content: center;
   padding: 15px 24px;
-  max-width: 284px;
+  max-width: 304px;
   min-width: 128px;
   z-index: 25;
   pointer-events: auto;
@@ -66,7 +67,8 @@ body {
 }
 
 .cloud-bubble.bubble-low {
-  top: 336px;
+  top: auto;
+  bottom: 18px;
 }
 
 .cloud-svg {
@@ -98,6 +100,7 @@ body {
   text-align: center;
   letter-spacing: 0.2px;
   white-space: pre-line;
+  text-wrap: balance;
   word-break: break-word;
 }
 
@@ -121,7 +124,10 @@ body {
   top: 94px;
   left: 50%;
   transform: translateX(-50%);
-  white-space: nowrap;
+  width: max-content;
+  max-width: 306px;
+  overflow-wrap: anywhere;
+  text-align: center;
   padding: 3px 11px;
   border-radius: 999px;
   background: #ffffff;
@@ -138,7 +144,7 @@ body {
   position: absolute;
   right: 12px;
   top: 38px;
-  width: 196px;
+  width: 268px;
   max-height: 376px;
   overflow-y: auto;
   overflow-x: hidden;
@@ -154,8 +160,8 @@ body {
   z-index: 50;
 }
 
-#codex-panel {
-  width: 244px;
+#codex-panel, #language-panel {
+  width: 296px;
   padding: 14px;
   gap: 8px;
   color: #402855;
@@ -174,6 +180,31 @@ body {
 }
 #codex-panel #codex-install:disabled { opacity: 0.6; }
 #codex-detail { color: #684297; font-weight: 600; }
+
+#language-open {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  align-items: center;
+}
+#language-current { color: #7040a5; }
+#language-current::after { content: "  ›"; }
+#language-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+#language-options button { border-radius: 10px; }
+#language-options [data-locale="auto"] { grid-column: 1 / -1; }
+#language-options [aria-pressed="true"] { background: #ede2ff; color: #542689; }
+#language-options [aria-pressed="true"]::before { content: "✓ "; }
+#language-panel #language-import { color: #7040a5; text-align: center; }
+#language-panel #language-back { background: #7040a5; color: white; text-align: center; }
+#language-error { margin: 0; color: #a31e42; }
+.context-menu > * { flex-shrink: 0; }
+.context-menu { overflow-wrap: anywhere; }
+:root:lang(zh) #context-menu { width: 213px; }
+:root:lang(ja), :root:lang(ko) { font-family: system-ui, sans-serif; }
 
 .context-menu::-webkit-scrollbar {
   width: 5px;
@@ -254,7 +285,8 @@ body {
   appearance: none;
   border: none;
   background: transparent;
-  text-align: left;
+  text-align: start;
+  font-family: inherit;
   padding: 5.5px 9px;
   border-radius: 10px;
   font-size: 12px;

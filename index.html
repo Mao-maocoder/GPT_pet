@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>GPT 龙娘桌宠</title>
+    <title>GPT Dragon Pet</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
@@ -16,7 +16,7 @@
           <circle id="cloud-dot-1" />
           <circle id="cloud-dot-2" />
         </svg>
-        <div id="bubble-text" class="cloud-text">哼，本前辈来陪你写代码了~</div>
+        <div id="bubble-text" class="cloud-text"></div>
       </div>
 
       <!-- 顶部迷你状态徽章（番茄钟 / Agent状态） -->
@@ -27,37 +27,46 @@
 
       <!-- 右键环绕快捷菜单（内置实时 GPT 额度、硬件监控与好感度） -->
       <div id="context-menu" class="context-menu hidden">
-        <div id="quota-bar" class="menu-quota" title="点击刷新并弹出 GPT / Codex 额度详情">
-          <span id="menu-quota-text">💎 GPT 额度查询中…</span>
+        <div id="quota-bar" class="menu-quota">
+          <span id="menu-quota-text"></span>
         </div>
-        <div id="treasury-bar" class="menu-telemetry" title="实时硬件监控与好感度">
+        <div id="treasury-bar" class="menu-telemetry">
           <span id="telemetry-text">CPU 0% · RAM 0%</span>
           <span class="affection-tag">♥ <b id="affection-val">15</b></span>
         </div>
-        <button data-action="quota">💎 查看 GPT 额度</button>
-        <button data-action="codex" id="codex-status">🔌 Codex · 基础联动</button>
-        <button data-action="head-tilt">💬 演练：等待授权</button>
-        <button data-action="perch">🪟 飞上窗口坐着晃腿</button>
-        <button data-action="pet">🤚 摸摸龙角</button>
-        <button data-action="humming">🎵 演练：开心哼歌</button>
-        <button data-action="curious">🧐 演练：好奇歪头</button>
-        <button data-action="angry">💢 演练：叉腰跺脚</button>
-        <button data-action="thinking">🔮 演练：托腮思考</button>
-        <button data-action="working">⌨️ 演练：飞速敲码</button>
-        <button data-action="defensive">🛡️ 演练：防御式编程</button>
-        <button data-action="dissolve">✨ 演练：消散与重聚</button>
-        <button data-action="pomodoro">🍅 陪读番茄钟 (25m)</button>
-        <button data-action="roam">🐾 切换桌面漫游</button>
-        <button data-action="reload">🔄 热重载视频素材</button>
+        <button id="language-open" data-action="language"><span>🌐 <b id="language-title"></b></span><span id="language-current" dir="auto"></span></button>
+        <button data-action="quota"></button>
+        <button data-action="codex" id="codex-status"></button>
+        <button data-action="head-tilt"></button>
+        <button data-action="perch"></button>
+        <button data-action="pet"></button>
+        <button data-action="humming"></button>
+        <button data-action="curious"></button>
+        <button data-action="angry"></button>
+        <button data-action="thinking"></button>
+        <button data-action="working"></button>
+        <button data-action="defensive"></button>
+        <button data-action="dissolve"></button>
+        <button data-action="pomodoro"></button>
+        <button data-action="roam"></button>
+        <button data-action="reload"></button>
       </div>
-      <section id="codex-panel" class="context-menu hidden" aria-label="Codex 联动设置">
-        <strong>Codex 联动</strong>
+      <section id="language-panel" class="context-menu hidden" aria-labelledby="language-heading">
+        <strong id="language-heading" data-label="language"></strong>
+        <div id="language-options"></div>
+        <p id="language-error" role="alert" class="hidden"></p>
+        <input type="file" id="language-file" accept=".json,application/json" hidden>
+        <button id="language-import" data-label="importPack"></button>
+        <button id="language-back" data-label="back"></button>
+      </section>
+      <section id="codex-panel" class="context-menu hidden" aria-labelledby="codex-heading">
+        <strong id="codex-heading" data-label="setup"></strong>
         <p id="codex-detail"></p>
-        <p id="codex-setup">插件需要 Node.js 18+。安装会在本机 Codex 添加白龙娘插件源并启用插件。</p>
-        <p>只向本机发送事件类型、任务和工具调用标识。不会发送对话内容或代你审批。</p>
-        <button id="codex-install">安装 Codex 插件</button>
-        <button id="codex-refresh">刷新状态</button>
-        <button id="codex-back">返回</button>
+        <p id="codex-setup"></p>
+        <p data-label="privacy"></p>
+        <button id="codex-install" data-label="install"></button>
+        <button id="codex-refresh" data-label="refresh"></button>
+        <button id="codex-back" data-label="back"></button>
       </section>
     </div>
     <script type="module" src="/src/main.ts"></script>

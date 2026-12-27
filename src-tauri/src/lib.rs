@@ -279,7 +279,7 @@ mod codex_quota {
             }
         }
 
-        Err("未找到已安装的 Codex".to_string())
+        Err("notFound".to_string())
     }
 
     fn classify_error(raw: &str) -> String {
@@ -291,18 +291,18 @@ mod codex_quota {
             || lower.contains("sign in")
             || lower.contains("log in")
         {
-            "请先登录 Codex".to_string()
+            "login".to_string()
         } else if lower.contains("429") || lower.contains("too many requests") {
-            "额度接口请求受限".to_string()
+            "rateLimit".to_string()
         } else if lower.contains("error sending request")
             || lower.contains("connection")
             || lower.contains("network")
             || lower.contains("timed out")
             || lower.contains("timeout")
         {
-            "网络连接超时".to_string()
+            "timeout".to_string()
         } else {
-            "额度查询失败".to_string()
+            "quotaError".to_string()
         }
     }
 
@@ -332,7 +332,7 @@ mod codex_quota {
         while let Some(line) = lines
             .next_line()
             .await
-            .map_err(|_| "Codex 输出读取中断".to_string())?
+            .map_err(|_| "connection".to_string())?
         {
             let Ok(msg) = serde_json::from_str::<serde_json::Value>(&line) else {
                 continue;
@@ -450,7 +450,7 @@ mod codex_quota {
 
         match tokio::time::timeout(Duration::from_secs(18), fut).await {
             Ok(res) => res,
-            Err(_) => Err("额度查询超时".to_string()),
+            Err(_) => Err("timeout".to_string()),
         }
     }
 
@@ -467,7 +467,7 @@ mod codex_quota {
             Ok(exe) => {
                 let mut result = query_once(&exe, false).await;
                 if let Err(msg) = &result {
-                    if msg.contains("超时") || msg.contains("网络") || msg.contains("中断") {
+                    if matches!(msg.as_str(), "timeout" | "connection") {
                         let direct = quota::refused_local_proxy().await;
                         if !direct {
                             tokio::time::sleep(Duration::from_secs(3)).await;
@@ -1108,13 +1108,33 @@ fn spawn_quota_loop(app: AppHandle, state: SharedQuotaState, lock: SharedQuotaLo
     });
 }
 
+struct TrayItems([MenuItem<tauri::Wry>; 6]);
+
+#[tauri::command]
+fn localize_tray(
+    app: AppHandle,
+    window: WebviewWindow,
+    items: State<'_, TrayItems>,
+    title: String,
+    labels: [String; 6],
+) -> Result<(), String> {
+    for (item, text) in items.0.iter().zip(labels) {
+        item.set_text(text.replace('&', "&&"))
+            .map_err(|e| e.to_string())?;
+    }
+    let tray = app.tray_by_id("dragon").ok_or("Tray not initialized")?;
+    tray.set_tooltip(Some(&title)).map_err(|e| e.to_string())?;
+    window.set_title(&title).map_err(|e| e.to_string())
+}
+
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
-    let show_item = MenuItem::with_id(app, "show", "显示龙娘 / 提前唤回", true, None::<&str>)?;
-    let quota_item = MenuItem::with_id(app, "quota", "查看 GPT 额度", true, None::<&str>)?;
-    let perch_item = MenuItem::with_id(app, "perch", "飞上窗口 / 飞回角落", true, None::<&str>)?;
-    let reset_item = MenuItem::with_id(app, "reset", "重置到屏幕右下角", true, None::<&str>)?;
-    let roam_item = MenuItem::with_id(app, "roam", "切换桌面漫游", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", "退出桌宠", true, None::<&str>)?;
+    let show_item = MenuItem::with_id(app, "show", "Show or recall pet", true, None::<&str>)?;
+    let quota_item = MenuItem::with_id(app, "quota", "Check GPT usage", true, None::<&str>)?;
+    let perch_item =
+        MenuItem::with_id(app, "perch", "Sit on a window / return", true, None::<&str>)?;
+    let reset_item = MenuItem::with_id(app, "reset", "Move to bottom right", true, None::<&str>)?;
+    let roam_item = MenuItem::with_id(app, "roam", "Toggle roaming", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
 
     let menu = Menu::with_items(
         app,
@@ -1128,8 +1148,11 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         ],
     )?;
 
-    let mut builder = TrayIconBuilder::new()
-        .tooltip("GPT 白龙娘桌宠 (支持实时 GPT 额度与窗口顶边落座)")
+    app.manage(TrayItems([
+        show_item, quota_item, perch_item, reset_item, roam_item, quit_item,
+    ]));
+    let mut builder = TrayIconBuilder::with_id("dragon")
+        .tooltip("GPT White Dragon Pet")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => {
@@ -1198,6 +1221,7 @@ pub fn run() {
         .manage(quota_lock.clone())
         .manage(codex_active.clone())
         .invoke_handler(tauri::generate_handler![
+            localize_tray,
             update_hit_regions,
             run_pet_drag,
             get_codex_activity,

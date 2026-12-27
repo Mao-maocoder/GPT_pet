@@ -55,7 +55,7 @@ fn unpack(root: &Path, node_path: &Path) -> Result<(), String> {
         std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         if path.exists() {
             if std::fs::read(&path).map_err(|e| e.to_string())? != contents {
-                return Err(format!("本地插件文件已改动，未覆盖 {}", path.display()));
+                return Err(format!("modified:{}", path.display()));
             }
         } else {
             std::fs::write(path, contents).map_err(|e| e.to_string())?;
@@ -69,7 +69,7 @@ async fn run(mut cmd: Command) -> Result<(), String> {
     cmd.creation_flags(0x08000000);
     let out = tokio::time::timeout(Duration::from_secs(30), cmd.kill_on_drop(true).output())
         .await
-        .map_err(|_| "安装超时，请检查 Codex")?
+        .map_err(|_| "timeout")?
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(format!(
@@ -120,7 +120,7 @@ pub async fn codex_plugin_status(state: State<'_, SharedQuotaState>) -> Result<S
     };
     let result = tokio::time::timeout(Duration::from_secs(12), check)
         .await
-        .map_err(|_| "读取插件状态超时")??;
+        .map_err(|_| "timeout")??;
     let hooks = result
         .pointer("/data/0/hooks")
         .and_then(|v| v.as_array())
@@ -152,13 +152,13 @@ pub async fn install_codex_plugin(
         .path()
         .app_local_data_dir()
         .map_err(|e| e.to_string())?
-        .join("white-dragon-0.1.1");
+        .join("white-dragon-0.1.2");
     #[cfg(target_os = "macos")]
     let node_path = crate::mac_tools::search_dirs()
         .into_iter()
         .map(|dir| dir.join("node"))
         .find(|p| crate::mac_tools::executable(p))
-        .ok_or("找不到 Node.js 18+，请安装 Node.js 或从配置好 PATH 的终端启动桌宠")?;
+        .ok_or("node")?;
     #[cfg(not(target_os = "macos"))]
     let node_path = std::path::PathBuf::from("node");
     let mut node = Command::new(&node_path);
@@ -166,9 +166,7 @@ pub async fn install_codex_plugin(
         "-e",
         "if (parseInt(process.versions.node) < 18) process.exit(1)",
     ]);
-    run(node)
-        .await
-        .map_err(|e| format!("请先安装 Node.js 18+ 并重启桌宠。{e}"))?;
+    run(node).await.map_err(|e| format!("node:{e}"))?;
     unpack(&root, &node_path)?;
     let mut add = codex_quota::command(&exe)?;
     add.args(["plugin", "marketplace", "add"]).arg(&root);

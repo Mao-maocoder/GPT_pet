@@ -3,6 +3,14 @@
 基于 **Tauri v2 (Rust + TypeScript + HTML5 2x Canvas)** 构建的轻量跨平台二次元「GPT 白龙娘」AI 桌面宠物。
 
 
+[Download for Windows and macOS](https://github.com/Mao-maocoder/GPT_pet/releases/latest) · [English guide and translation template](LANGUAGES.md)
+
+## 界面语言
+
+桌宠默认跟随系统首选语言，支持简体中文、繁體中文、English、日本語、한국어、Español、Français、Deutsch、Português (Brasil) 和 Русский。没有匹配的语言时使用英文。右键龙娘，点击带地球图标的「语言」即可切换，重启后保留选择。
+
+想增加自己的语言，可以复制 [英文模板](src/locales/en.json)，修改 `locale`、`name` 和翻译文字，保留花括号里的占位符，再从「语言 → 导入语言包」选取 UTF-8 JSON 文件。最多 128 KiB，未翻译的词条可以删掉，会自动使用英文。一次保存一个自定义语言包，导入新包会替换旧包。文件仅在本机读取，外部脚本发送的自定义台词保留原文。
+
 ## 在 Mac 上运行
 
 Mac 版面向 macOS 12 及以上，使用同一个 Universal 安装包兼容 Apple Silicon 和 Intel。
@@ -18,7 +26,7 @@ Mac 版面向 macOS 12 及以上，使用同一个 Universal 安装包兼容 App
 Mac 版优先使用 `CODEX_PATH`，也会检查系统和用户「应用程序」里的 `Codex.app/Contents/Resources/codex`、PATH、Homebrew 及常见用户安装目录。基础联动默认读取 `~/.codex/sessions`，也支持 `CODEX_HOME`。如果只在终端中配置了 Node 版本管理器或自定义环境变量，请从该终端启动 `"/Applications/GPT Dragon Pet.app/Contents/MacOS/gpt-dragon-pet"`。
 
 1. 要让龙娘区分思考、改代码和运行命令，请确保本机 Codex 和桌宠能从 PATH 找到 Node.js 18 或更新版本。
-2. 右键龙娘，打开「Codex · 基础联动」，点击「安装 Codex 插件」。桌宠会把插件写到应用数据目录下的 `white-dragon-0.1.1`，再用 Codex CLI 添加本地源并安装。Windows 目录为 `%LOCALAPPDATA%\com.dragonpet.gpt`，Mac 目录为 `~/Library/Application Support/com.dragonpet.gpt`。Mac 自动安装时会把当前 Node 的完整路径写入插件命令，避免 Finder 和终端的 PATH 不一致。已安装可直接刷新状态。
+2. 右键龙娘，打开「Codex · 基础联动」，点击「安装 Codex 插件」。桌宠会把插件写到应用数据目录下的 `white-dragon-0.1.2`，再用 Codex CLI 添加本地源并安装。Windows 目录为 `%LOCALAPPDATA%\com.dragonpet.gpt`，Mac 目录为 `~/Library/Application Support/com.dragonpet.gpt`。Mac 自动安装时会把当前 Node 的完整路径写入插件命令，避免 Finder 和终端的 PATH 不一致。已安装可直接刷新状态。
 3. 在 Codex 设置的 Hooks 页面或 CLI 的 `/hooks` 中检查 `dragon-pet@white-dragon` 的六个事件，自行决定是否信任。打开新对话测试。更改插件脚本后可能需要重新审核。
 4. 发消息时托腮思考，调用 `apply_patch` 时敲键盘，运行 Shell 时展开护盾。最后一轮正常结束后哼歌，中断时直接待机。
 

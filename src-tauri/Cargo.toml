@@ -1,6 +1,6 @@
 [package]
 name = "gpt-dragon-pet"
-version = "0.1.2"
+version = "0.1.3"
 description = "GPT White Dragon Girl Desktop Pet powered by Tauri v2"
 authors = ["User"]
 edition = "2021"

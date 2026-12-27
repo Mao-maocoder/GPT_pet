@@ -1,3 +1,4 @@
+import { labels as t, chooseLanguage, languages, selection, parsePack, describeError, type Messages } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
@@ -135,12 +136,12 @@ let lastLowQuotaAlertMs = 0;
 let manualQuotaPending = false;
 let isCodexExecuting = false;
 let codex: CodexActivityPayload = { phase: "idle", count: 0, linked: false, port_error: false };
-const waitingMessage = "有个操作需要你确认一下哦";
-const codexLabels = {
-  thinking: "💭 Codex 思考中", working: "⌨️ Codex 修改代码中",
-  defensive: "🛡️ Codex 执行中", waiting: "💬 Codex 等待授权", idle: "", done: "",
-};
-
+function codexLabel(phase: CodexActivityPayload["phase"]) {
+  return {
+    thinking: "💭 Codex · " + t.thinkStatus, working: "⌨️ Codex · " + t.editStatus,
+    defensive: "🛡️ Codex · " + t.runStatus, waiting: "💬 Codex · " + t.headTilt, idle: "", done: "",
+  }[phase];
+}
 function defaultPose(): PetState {
   if (codex.phase === "waiting") return "head-tilt";
   if (codex.phase === "done") return "idle";
@@ -201,15 +202,15 @@ function syncStatusPill() {
 
   let activeText: string | null = null;
   if (codex.phase === "waiting") {
-    activeText = codexLabels.waiting;
+    activeText = codexLabel("waiting");
   } else if (transientPillText) {
     activeText = transientPillText;
   } else if (pomodoroRemainingSec > 0) {
     const m = String(Math.floor(pomodoroRemainingSec / 60)).padStart(2, "0");
     const s = String(pomodoroRemainingSec % 60).padStart(2, "0");
-    activeText = `🍅 陪读专注 ${m}:${s}`;
+    activeText = `🍅 ${t.focus} ${m}:${s}`;
   } else if (isCodexExecuting) {
-    activeText = codexLabels[codex.phase] + (codex.count > 1 ? " × " + codex.count : "");
+    activeText = codexLabel(codex.phase) + (codex.count > 1 ? " × " + codex.count : "");
   }
 
   if (activeText) {
@@ -236,11 +237,11 @@ function updateMenuLabels() {
   if (perchBtnEl) {
     perchBtnEl.textContent =
       perchMode === "perched" || perchMode === "flying_to_window"
-        ? "🛬 飞回桌面角落"
-        : "🪟 飞上窗口坐着晃腿";
+        ? "🛬 " + t.home
+        : "🪟 " + t.perch;
   }
   if (roamBtnEl) {
-    roamBtnEl.textContent = roamEnabled ? "🛑 停止飞行漫游" : "🪽 开启飞行漫游";
+    roamBtnEl.textContent = roamEnabled ? "🛑 " + t.stopRoam : "🪽 " + t.roam;
   }
 }
 
@@ -386,7 +387,7 @@ function syncHitRegions() {
     }
   }
 
-  for (const el of [bubbleEl, contextMenuEl, codexPanel, statusPillEl]) {
+  for (const el of [bubbleEl, contextMenuEl, codexPanel, languagePanel, statusPillEl]) {
     if (!el.classList.contains("hidden")) {
       const r = el.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) {
@@ -479,7 +480,7 @@ async function tryFlyToWindow(manualTrigger = false, keepRoaming = false): Promi
   const target = await invoke<PerchTarget | null>("find_perch_window").catch(() => null);
   if (!target) {
     if (manualTrigger) {
-      flashStatusPill("未找到留出头顶空间的非全屏窗口", 2800);
+      flashStatusPill(t.noSpace, 2800);
     }
     return false;
   }
@@ -684,6 +685,7 @@ function isInsideBodyZone(localX: number, localY: number): boolean {
 canvas.addEventListener("mousedown", (e) => {
   if (dissolve.active || e.button !== 0 || (e.ctrlKey && navigator.platform.startsWith("Mac"))) return;
   codexPanel.classList.add("hidden");
+  languagePanel.classList.add("hidden");
   contextMenuEl.classList.add("hidden");
   const rect = canvas.getBoundingClientRect();
   const tail = !activeFlight && renderer.tail.contains(e.clientX - rect.left, e.clientY - rect.top);
@@ -741,6 +743,7 @@ window.addEventListener("mousemove", async (e) => {
         currentState === "head-tilt" ||
         !codexPanel.classList.contains("hidden") ||
         !contextMenuEl.classList.contains("hidden") ||
+        !languagePanel.classList.contains("hidden") ||
         isCodexExecuting
       ) {
         return;
@@ -829,6 +832,7 @@ window.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   if (dissolve.active) return;
   codexPanel.classList.add("hidden");
+  languagePanel.classList.add("hidden");
   updateMenuLabels();
   contextMenuEl.classList.toggle("hidden");
   syncHitRegions();
@@ -842,6 +846,11 @@ contextMenuEl.addEventListener("click", (e) => {
   syncHitRegions();
 
   switch (action) {
+    case "language":
+      languageError.classList.add("hidden");
+      languagePanel.classList.remove("hidden");
+      syncHitRegions();
+      break;
     case "codex":
       codexPanel.classList.remove("hidden");
       void checkPlugin();
@@ -852,11 +861,11 @@ contextMenuEl.addEventListener("click", (e) => {
       if (roamEnabled) toggleFlyingRoam(false);
       isHeadHovered = false;
       setPetState("head-tilt", renderer.cycleMs("head-tilt", 4833));
-      showBubble(waitingMessage, 4300);
+      showBubble(t.waitMessage, 4300);
       break;
     case "dissolve":
       if (renderer.cycleMs("dissolve", 0)) dissolve.rehearse();
-      else flashStatusPill("消散动画尚未加载", 2000);
+      else flashStatusPill(t.notLoaded, 2000);
       break;
     case "quota":
       triggerManualQuotaCheck();
@@ -917,7 +926,7 @@ contextMenuEl.addEventListener("click", (e) => {
       } else {
         pomodoroRemainingSec = 25 * 60;
         if (perchMode === "ground" && !roamEnabled) setPetState("thinking", 4000);
-        showBubble("🍅 25 分钟专注工作计时开始", 3500);
+        showBubble("🍅 " + t.started, 3500);
         syncStatusPill();
       }
       syncHitRegions();
@@ -927,7 +936,7 @@ contextMenuEl.addEventListener("click", (e) => {
       break;
     case "reload":
       renderer.reloadAllAssets(ALL_STATES).then((count) => {
-        flashStatusPill(`已热重载 ${count} 套动画图集`, 2800);
+        flashStatusPill(`${t.reloaded} · ${count}`, 2800);
       });
       break;
   }
@@ -1004,7 +1013,7 @@ window.setInterval(() => {
       }
       renderer.spawnHeart(158, 78);
       addAffection(10);
-      showBubble("🍅 25 分钟专注已完成，休息 5 分钟吧", 5000);
+      showBubble("🍅 " + t.finished, 5000);
     }
     syncStatusPill();
   }
@@ -1017,59 +1026,53 @@ listen<TelemetryPayload>("system-telemetry", (event) => {
   const now = performance.now();
   if (cpuLoad > 88 && now - lastHighLoadBubbleMs > 60000 && bubbleEl.classList.contains("hidden")) {
     lastHighLoadBubbleMs = now;
-    showBubble(`⚡ 系统高负载运行中 · CPU ${cpuLoad.toFixed(0)}% / RAM ${ramLoad.toFixed(0)}%`, 4500);
+    showBubble(`⚡ ${t.load} · CPU ${cpuLoad.toFixed(0)}% / RAM ${ramLoad.toFixed(0)}%`, 4500);
   }
 });
 
-function formatResetClock(unixSec?: number | null, isWeekly = false): string {
-  if (!unixSec || unixSec <= 0) return "";
-  const dt = new Date(unixSec * 1000);
+function formatResetClock(unixSec?: number | null): string {
+  if (!unixSec) return "";
+  const date = new Date(unixSec * 1000);
   const now = new Date();
-  if (dt.getTime() <= now.getTime()) return "待刷新";
-  const hh = String(dt.getHours()).padStart(2, "0");
-  const mm = String(dt.getMinutes()).padStart(2, "0");
-  const mon = String(dt.getMonth() + 1).padStart(2, "0");
-  const day = String(dt.getDate()).padStart(2, "0");
+  if (date <= now) return t.pending;
+  const today = date.toDateString() === now.toDateString();
+  const time = date.toLocaleString(t.locale, {
+    ...(today ? {} : { month: "short", day: "numeric" }),
+    hour: "numeric", minute: "2-digit",
+  });
+  return t.resets.replace("{time}", time.replace(/\s/g, "\u00a0"));
+}
 
-  if (!isWeekly) {
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const targetStart = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
-    const diffDays = Math.round((targetStart - todayStart) / 86400000);
-    if (diffDays === 0) return `${hh}:${mm}重置`;
-    if (diffDays === 1) return `明天 ${hh}:${mm}重置`;
-  }
-  return `${mon}/${day} ${hh}:${mm}重置`;
+function percent(n: number) {
+  return (n / 100).toLocaleString(t.locale, { style: "percent" });
 }
 
 function formatQuotaBubbleText(snap: CodexQuotaSnapshot, urgent = false): string {
-  const icon = urgent ? "⚠️" : "💎";
-  const parts: string[] = [];
-  if (snap.five_hour) {
-    const r = formatResetClock(snap.five_hour.resets_at_unix, false);
-    parts.push(`${icon} 5h 剩余 ${snap.five_hour.remaining_percent}%${r ? ` (${r})` : ""}`);
+  const lines: string[] = [];
+  function add(period: string, win: QuotaWindowInfo) {
+    const reset = formatResetClock(win.resets_at_unix);
+    const left = t.remaining.replace("{period}", period).replace("{pct}", percent(win.remaining_percent));
+    lines.push(reset ? left + " · " + reset : left);
   }
-  if (snap.weekly) {
-    const r = formatResetClock(snap.weekly.resets_at_unix, true);
-    const head = parts.length === 0 ? `${icon} 本周剩余 ` : "本周剩余 ";
-    parts.push(`${head}${snap.weekly.remaining_percent}%${r ? ` (${r})` : ""}`);
-  }
-  return parts.join("\n");
+  if (snap.five_hour) add(t.hours, snap.five_hour);
+  if (snap.weekly) add(t.week, snap.weekly);
+  return (urgent ? "⚠️ " : "💎 ") + lines.join("\n");
 }
 
 function updateQuotaMenuBar(snap: CodexQuotaSnapshot) {
   quotaBarEl.classList.remove("quota-good", "quota-warn", "quota-low");
   if (!snap.ok) {
-    menuQuotaTextEl.textContent = `💎 ${snap.error || "暂未连接 Codex"}`;
+    menuQuotaTextEl.textContent = `💎 ${describeError(snap.error, "quotaError")}`;
     return;
   }
   const segs: string[] = [];
   let minPct = 100;
   if (snap.five_hour) {
-    segs.push(`5h ${snap.five_hour.remaining_percent}%`);
+    segs.push(`${t.hours} ${percent(snap.five_hour.remaining_percent)}`);
     minPct = Math.min(minPct, snap.five_hour.remaining_percent);
   }
   if (snap.weekly) {
-    segs.push(`周 ${snap.weekly.remaining_percent}%`);
+    segs.push(`${t.week} ${percent(snap.weekly.remaining_percent)}`);
     minPct = Math.min(minPct, snap.weekly.remaining_percent);
   }
   menuQuotaTextEl.textContent = `💎 ${segs.join(" · ")}`;
@@ -1091,7 +1094,7 @@ function handleQuotaSnapshot(snap: CodexQuotaSnapshot, fromManual = false) {
   if (!snap.ok) {
     if (fromManual || manualQuotaPending) {
       manualQuotaPending = false;
-      showBubble(`💎 ${snap.error || "暂未获取到 GPT 额度"}`, 4500, true);
+      showBubble(`💎 ${describeError(snap.error, "quotaError")}`, 4500, true);
     }
     return;
   }
@@ -1172,12 +1175,12 @@ function triggerManualQuotaCheck() {
     }
   } else {
     manualQuotaPending = true;
-    showBubble("💎 正在实时查询 GPT 额度…", 10000, true);
+    showBubble("💎 " + t.checkingQuota, 10000, true);
     invoke<CodexQuotaSnapshot>("refresh_codex_quota")
       .then((snap) => handleQuotaSnapshot(snap, true))
       .catch(() => {
         manualQuotaPending = false;
-        showBubble("💎 额度查询失败，请确认本机已安装并登录 Codex", 4500, true);
+        showBubble("💎 " + t.quotaError, 4500, true);
       });
   }
 }
@@ -1187,39 +1190,40 @@ quotaBarEl.addEventListener("click", (e) => {
   triggerManualQuotaCheck();
 });
 
-let installNote = "";
+let installNote: keyof Messages | null = null;
+let setupHint: keyof Messages = "installHint";
+let pluginFailure: unknown;
 const setupNote = document.getElementById("codex-setup")!;
 const refreshBtn = document.getElementById("codex-refresh") as HTMLButtonElement;
-const installHint = setupNote.textContent!;
 function updateCodexPanel() {
-  codexStatus.textContent = codex.port_error ? "⚠ 联动端口不可用" :
-    codex.linked ? "🔌 Codex · 插件联动" : "🔌 Codex · 基础联动";
-  codexDetail.textContent = codex.port_error ? "端口 17340 不可用，请检查是否重复运行桌宠。" :
-    installNote || (codex.linked ? "本次运行已收到插件事件。" : "正在使用基础监测，尚未收到插件事件。");
+  codexStatus.textContent = codex.port_error ? "⚠ " + t.port :
+    "🔌 Codex · " + (codex.linked ? t.linked : t.basic);
+  const note = installNote === "ready" && codex.linked ? "received" : installNote;
+  codexDetail.textContent = codex.port_error ? t.portDetail :
+    note ? t[note] : codex.linked ? t.received : t.noEvents;
+  setupNote.textContent = t[setupHint];
+  if (note === "installFailed" || note === "checkFailed") {
+    const explanation = describeError(pluginFailure, note);
+    if (explanation !== t[note]) codexDetail.textContent += " · " + explanation;
+  }
 }
 
 async function checkPlugin() {
   if (refreshBtn.disabled) return;
   refreshBtn.disabled = true;
   installBtn.disabled = true;
-  installNote = "正在读取 Codex 插件状态…";
+  installNote = "checking";
   updateCodexPanel();
   try {
     const status = await invoke<"missing" | "disabled" | "review" | "ready">("codex_plugin_status");
     installBtn.classList.toggle("hidden", status !== "missing");
-    installNote = {
-      missing: "未检测到插件，当前为基础联动。",
-      disabled: "已安装 · 部分 Hooks 已停用",
-      review: "已安装 · 等待审核 Hooks",
-      ready: codex.linked ? "已审核 · 本次已收到事件" : "已审核 · 等待首个事件",
-    }[status];
-    setupNote.textContent = status === "missing" ? installHint : status === "ready"
-      ? "在本机 Codex 新开对话，发一条消息即可验证联动。"
-      : "打开 Codex 设置 → Hooks，检查白龙娘的 6 项事件，确认后新开对话。也可以在 CLI 输入 /hooks。";
+    installNote = status;
+    setupHint = status === "missing" ? "installHint" : status === "ready" ? "testHint" : "reviewHint";
   } catch (err) {
-    console.error("检查插件失败", err);
-    installNote = "检查失败 · " + String(err);
-    setupNote.textContent = installHint;
+    console.error("Plugin check failed", err);
+    pluginFailure = err;
+    installNote = "checkFailed";
+    setupHint = "installHint";
     installBtn.classList.remove("hidden");
   } finally {
     refreshBtn.disabled = false;
@@ -1233,16 +1237,17 @@ refreshBtn.addEventListener("click", checkPlugin);
 installBtn.addEventListener("click", async () => {
   installBtn.disabled = true;
   refreshBtn.disabled = true;
-  installNote = "正在安装…";
+  installNote = "installing";
   updateCodexPanel();
   try {
     await invoke("install_codex_plugin");
     installBtn.classList.add("hidden");
-    setupNote.textContent = "确认信任后请新开对话，或者在 CLI 输入 /hooks 查看。";
-    installNote = "已安装。请到 Codex 设置 → Hooks 审核白龙娘插件。";
+    setupHint = "reviewHint";
+    installNote = "review";
   } catch (err) {
-    console.error("安装 Codex 插件失败", err);
-    installNote = "安装失败 · " + String(err);
+    console.error("Installation failed", err);
+    pluginFailure = err;
+    installNote = "installFailed";
   } finally {
     installBtn.disabled = false;
     refreshBtn.disabled = false;
@@ -1250,11 +1255,107 @@ installBtn.addEventListener("click", async () => {
     syncHitRegions();
   }
 });
-document.getElementById("codex-back")!.addEventListener("click", () => {
+const languagePanel = document.getElementById("language-panel")!;
+const languageOptions = document.getElementById("language-options")!;
+const languageFile = document.getElementById("language-file") as HTMLInputElement;
+const languageError = document.getElementById("language-error")!;
+
+function renderLanguage() {
+  document.documentElement.lang = t.locale;
+  document.documentElement.dir = /^(ar|he|fa|ur)(-|$)/i.test(t.locale) ? "rtl" : "ltr";
+  document.title = t.title;
+  document.querySelectorAll<HTMLElement>("[data-label]").forEach(el => {
+    el.textContent = t[el.dataset.label as keyof Messages];
+  });
+  document.getElementById("language-title")!.textContent = t.language;
+  document.getElementById("language-current")!.textContent = t.name;
+  const choices = [["auto", t.auto], ...Array.from(languages, ([id, pack]) => [id, pack.name])];
+  languageOptions.replaceChildren(...choices.map(([id, name]) => {
+    const option = document.createElement("button");
+    option.textContent = name;
+    option.dataset.locale = id;
+    option.lang = languages.get(id)?.locale ?? t.locale;
+    option.dir = "auto";
+    option.setAttribute("aria-pressed", String(id === selection));
+    return option;
+  }));
+  const actions: Record<string, string> = {
+    quota: "💎 " + t.quota, pet: "🤚 " + t.pet, pomodoro: "🍅 " + t.pomodoro, reload: "🔄 " + t.reload,
+    "head-tilt": "💬 " + t.preview + " · " + t.headTilt,
+    humming: "🎵 " + t.preview + " · " + t.humming,
+    curious: "🧐 " + t.preview + " · " + t.curious,
+    angry: "💢 " + t.preview + " · " + t.angry,
+    thinking: "🔮 " + t.preview + " · " + t.thinking,
+    working: "⌨️ " + t.preview + " · " + t.working,
+    defensive: "🛡️ " + t.preview + " · " + t.defensive,
+    dissolve: "✨ " + t.preview + " · " + t.dissolve,
+  };
+  for (const [action, label] of Object.entries(actions)) {
+    contextMenuEl.querySelector<HTMLElement>('[data-action="' + action + '"]')!.textContent = label;
+  }
+  quotaBarEl.title = t.quota;
+  document.getElementById("treasury-bar")!.title = t.hardware;
+  if (latestQuota) updateQuotaMenuBar(latestQuota);
+  else menuQuotaTextEl.textContent = "💎 " + t.checkingQuota;
+  updateCodexPanel();
+  updateMenuLabels();
+  syncStatusPill();
+  syncHitRegions();
+  void invoke("localize_tray", {
+    title: t.title, labels: [t.show, t.quota, t.togglePerch, t.reset, t.toggleRoam, t.quit],
+  }).catch(error => console.error("Cannot update tray language", error));
+}
+
+function backToMenu() {
+  languagePanel.classList.add("hidden");
   codexPanel.classList.add("hidden");
   contextMenuEl.classList.remove("hidden");
   syncHitRegions();
+}
+
+function switchLanguage(id: string, pack?: Messages) {
+  const waiting = bubbleTextEl.textContent === t.waitMessage;
+  chooseLanguage(id, pack);
+  if (waiting) bubbleTextEl.textContent = t.waitMessage;
+  else hideBubble();
+  transientPillText = null;
+  renderLanguage();
+  if (waiting) updateCloudBubbleSvg();
+}
+
+languageOptions.addEventListener("click", event => {
+  const id = (event.target as HTMLElement).closest("button")?.dataset.locale;
+  if (!id) return;
+  switchLanguage(id);
+  backToMenu();
 });
+document.getElementById("language-back")!.addEventListener("click", backToMenu);
+document.getElementById("language-import")!.addEventListener("click", () => languageFile.click());
+languageFile.addEventListener("change", async () => {
+  const file = languageFile.files?.[0];
+  if (!file) return;
+  languageFile.value = "";
+  // Invalid translations must leave the last working language available.
+  let pack: Messages;
+  try {
+    if (file.size > 128 * 1024) throw Error("Translation exceeds 128 KiB");
+    pack = parsePack(await file.text());
+  } catch (error) {
+    console.error("Translation import failed", error);
+    languageError.textContent = t.invalid;
+    languageError.classList.remove("hidden");
+    syncHitRegions();
+    return;
+  }
+  switchLanguage("custom", pack);
+  backToMenu();
+});
+window.addEventListener("languagechange", () => {
+  if (selection === "auto") switchLanguage("auto");
+});
+
+document.getElementById("codex-back")!.addEventListener("click", backToMenu);
+renderLanguage();
 
 function applyCodexExecutionState(next: CodexActivityPayload, announce: boolean) {
   const previous = codex;
@@ -1267,7 +1368,7 @@ function applyCodexExecutionState(next: CodexActivityPayload, announce: boolean)
   if (dissolve.active) return;
 
   if (previous.phase === "waiting" && next.phase !== "waiting" &&
-      bubbleTextEl.textContent === waitingMessage) hideBubble();
+      bubbleTextEl.textContent === t.waitMessage) hideBubble();
 
   const interacting = isDragging || currentState === "tail-touch" ||
     (performance.now() < stateLockUntil && ["angry", "tumble", "pat"].includes(currentState));
@@ -1285,7 +1386,7 @@ function applyCodexExecutionState(next: CodexActivityPayload, announce: boolean)
       setPetState(defaultPose());
     }
     if (next.phase === "waiting" && previous.phase !== "waiting") {
-      showBubble(waitingMessage, 4800);
+      showBubble(t.waitMessage, 4800);
     }
   } else if (previous.count || next.phase === "done") {
     scheduleNextIdleAction();
@@ -1341,7 +1442,13 @@ listen<AgentStatePayload>("agent-state", (event) => {
       transientPillText = null;
       syncStatusPill();
     } else {
-      flashStatusPill(`⚡ AI ${state.toUpperCase()}`, duration_ms ?? 12000);
+      const action = {
+        "head-tilt": t.headTilt, "tail-touch": t.tailTouch, sit: t.perch, fly: t.roam,
+        walk: t.roam, pat: t.pet, humming: t.humming, curious: t.curious, tumble: t.tumble,
+        happy: t.happy, angry: t.angry, snack: t.snack, thinking: t.thinkStatus,
+        working: t.editStatus, defensive: t.runStatus, sleep: t.sleep, dragging: t.dragging,
+      }[state];
+      flashStatusPill(`⚡ AI · ${action}`, duration_ms ?? 12000);
     }
   }
 
@@ -1393,6 +1500,7 @@ function animate(nowMs: number) {
       isHeadHovered = false;
       contextMenuEl.classList.add("hidden");
       codexPanel.classList.add("hidden");
+      languagePanel.classList.add("hidden");
       renderer.startDissolve();
       hideBubble();
     }
